@@ -566,7 +566,8 @@ class TestVirtualHostProcessorWithBackendTarget:
         backend = location.backends[0]
         assert backend.address == "10.0.0.12"
 
-    def test_https_virtual_host_rejects_certificate_hostname_longer_than_64_chars(self):
+    def test_https_virtual_host_longer_than_64_chars_is_left_to_ssl_processor(self):
+        # A certificate on disk (a wildcard, say) may cover it; SslCertificateProcessor decides.
         long_hostname = f"{'a' * 55}.example.com"
         assert len(long_hostname) > 64
         bt = BackendTarget(
@@ -578,7 +579,7 @@ class TestVirtualHostProcessorWithBackendTarget:
 
         config_data = process_virtual_hosts(bt, {"my-net-id"})
 
-        assert len(list(config_data.host_list())) == 0
+        assert [host.hostname for host in config_data.host_list()] == [long_hostname]
 
     def test_http_virtual_host_allows_dns_valid_hostname_longer_than_64_chars(self):
         long_hostname = f"{'a' * 55}.example.com"

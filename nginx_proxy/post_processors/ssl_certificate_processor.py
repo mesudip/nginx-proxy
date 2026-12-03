@@ -9,6 +9,7 @@ from nginx.Nginx import Nginx
 from nginx_proxy import WebServer
 from nginx_proxy.Host import Host
 from nginx_proxy.certificate_backend import build_certificate_backend
+from nginx_proxy.pre_processors.virtual_host_processor import _hostname_exceeds_certificate_limit
 
 
 class SslCertificateProcessor:
@@ -168,6 +169,12 @@ class SslCertificateProcessor:
             return False
         return not self._has_fresh_wildcard_certificate(host.hostname)
 
+    def _has_covering_certificate(self, hostname: str) -> bool:
+        if self.has_certificate(hostname):
+            return True
+        wildcard = self.wildcard_domain_name(hostname)
+        return wildcard is not None and self.has_certificate(wildcard)
+
     def _select_ssl_file(self, hostname: str) -> str:
         if not hostname.startswith("*."):
             wildcard = self.wildcard_domain_name(hostname)
@@ -198,7 +205,14 @@ class SslCertificateProcessor:
             self._prepare_host_for_ssl(host)
 
         excluded = set()
+        too_long = set()
         for host in secured_hosts:
+            if _hostname_exceeds_certificate_limit(host.hostname) and not self._has_covering_certificate(host.hostname):
+                # No certificate can be obtained for it, and nginx must not reference a missing file.
+                host.ssl_file = None
+                excluded.add(id(host))
+                too_long.add(host.hostname)
+                continue
             ssl_file = self._select_ssl_file(host.hostname)
             if exclude_missing and ssl_file.endswith(".selfsigned") and self._certificate_expiry(ssl_file) is None:
                 host.ssl_file = None
@@ -206,9 +220,18 @@ class SslCertificateProcessor:
             else:
                 host.ssl_file = ssl_file
 
+        for hostname in sorted(too_long):
+            print(
+                f"Ignoring https host {hostname}: certificate hostnames must be 64 characters or fewer "
+                "unless a certificate on disk (a wildcard certificate, say) already covers them"
+            )
+
         if update_watch_domains:
-            # Published even when empty, so domains that are no longer served stop being renewed.
-            self._request_renewal_pass(sorted({host.hostname for host in secured_hosts}))
+            # Published even when empty, so domains that are no longer served stop being renewed. Hostnames over
+            # the limit are never published: ACME cannot issue for them, they live on a covering certificate.
+            self._request_renewal_pass(
+                sorted({host.hostname for host in secured_hosts if not _hostname_exceeds_certificate_limit(host.hostname)})
+            )
             if secured_hosts:
                 self.log_certificate_status(secured_hosts)
                 self._detect_certificate_changes()
