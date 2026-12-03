@@ -35,19 +35,20 @@ def _default_external_port(schemes):
     return 443 if has_secure_scheme and not has_insecure_scheme else 80
 
 
-def _requires_certificate(host: Host) -> bool:
-    return "https" in host.scheme or "wss" in host.scheme or int(host.port or 80) == 443
+# Upper bound of the X.509 common name, which ACME certificates set to the hostname.
+CERTIFICATE_HOSTNAME_LIMIT = 64
 
 
 def _hostname_exceeds_certificate_limit(hostname: str) -> bool:
-    return bool(hostname) and len(hostname.rstrip(".")) > 64
+    return bool(hostname) and len(hostname.rstrip(".")) > CERTIFICATE_HOSTNAME_LIMIT
 
 
 def _validate_external_host(host: Host):
+    # The 64 character limit for https hosts is not checked here: a certificate already on disk (a mounted
+    # wildcard certificate, say) can cover a longer hostname. SslCertificateProcessor leaves out a long
+    # host that no certificate covers, because ACME cannot issue one for it.
     if not Url.is_valid_hostname(host.hostname, allow_wildcard=True):
         raise InvalidHostConfiguration(host.hostname, "invalid hostname")
-    if _requires_certificate(host) and _hostname_exceeds_certificate_limit(host.hostname):
-        raise InvalidHostConfiguration(host.hostname, "certificate hostnames must be 64 characters or fewer")
 
 
 def _backend_log_identity(backend: BackendTarget) -> str:
