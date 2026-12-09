@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.3.2
+
+### Dependencies
+- **Base Image**: nginx 1.31.11 (was 1.31.10), Python 3.13.18, Alpine 3.24.
+
+---
+
 ## v3.3.1
 
 ### Fixes
