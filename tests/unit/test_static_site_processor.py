@@ -48,20 +48,17 @@ def test_process_static_sites_rejects_unsafe_root_path(tmp_path, capsys):
     assert "Hosting example.com" not in captured.out
 
 
-def test_process_static_sites_rejects_certificate_hostname_over_64_chars(tmp_path, capsys):
+def test_process_static_sites_leaves_certificate_hostname_limit_to_ssl_processor(tmp_path, capsys):
+    # A certificate already on disk (a wildcard, say) may cover a hostname over 64 characters, so the
+    # limit is checked when certificates are selected, not here.
     static_root = tmp_path / "static"
     long_domain = f"{'a' * 32}.{'b' * 32}.com"
     (static_root / long_domain / "current").mkdir(parents=True)
 
     config_data = process_static_sites(str(static_root))
 
-    assert len(config_data) == 0
-    output = capsys.readouterr().out
-    assert (
-        f"Ignoring invalid domain directory: {long_domain}: certificate hostnames must be 64 characters or fewer"
-        in output
-    )
-    assert "Hosting" not in output
+    assert len(config_data) == 1
+    assert "Ignoring invalid domain directory" not in capsys.readouterr().out
 
 
 def test_process_static_sites_skips_all_static_sites_when_root_scan_fails(tmp_path, monkeypatch, capsys):

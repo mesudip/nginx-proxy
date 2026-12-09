@@ -348,3 +348,30 @@ def test_https_host_without_any_certificate_is_left_out_until_one_exists():
     assert processor.process_ssl_certificates([waiting, self_signed, plain]) == [waiting, self_signed, plain]
     assert waiting.ssl_file == "new.example.com"
     processor.shutdown()
+
+
+LONG_HOSTNAME = "preview-dependabot-maven-quarkus-platform-version-4-0-1.apps.example.com"
+
+
+def test_https_host_over_64_characters_is_served_with_a_covering_wildcard_certificate(capsys):
+    now = datetime.now(timezone.utc)
+    processor, _ = _build_processor({"*.apps.example.com": now + timedelta(days=80)})
+    long_host, short_host = Host(LONG_HOSTNAME, 443, {"https"}), Host("short.apps.example.com", 443, {"https"})
+
+    assert processor.process_ssl_certificates([long_host, short_host]) == [long_host, short_host]
+    assert long_host.ssl_file == "*.apps.example.com"
+    # ACME cannot issue for it, so it is never handed to the renewal pass.
+    assert processor._renewal_domains == ["short.apps.example.com"]
+    assert "64 characters" not in capsys.readouterr().out
+
+
+def test_https_host_over_64_characters_without_a_certificate_is_left_out(capsys):
+    processor, _ = _build_processor({})
+    long_host, plain = Host(LONG_HOSTNAME, 443, {"https"}), Host(LONG_HOSTNAME, 80, {"http"})
+
+    assert processor.process_ssl_certificates([long_host, plain]) == [plain]
+    assert long_host.ssl_file is None
+    assert processor._renewal_domains == []
+    assert f"Ignoring https host {LONG_HOSTNAME}: certificate hostnames must be 64 characters or fewer" in (
+        capsys.readouterr().out
+    )
